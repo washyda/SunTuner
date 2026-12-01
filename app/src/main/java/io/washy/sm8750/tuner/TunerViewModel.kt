@@ -96,7 +96,8 @@ internal class TunerViewModel(app: Application) : AndroidViewModel(app) {
     private val isSm8850 = Build.VERSION.SDK_INT >= 31 &&
         (Build.SOC_MODEL.equals("SM8850", ignoreCase = true) || Build.SOC_MODEL.equals("SM8850P", ignoreCase = true))
     private val isSm8845 = Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("SM8845", ignoreCase = true)
-    private val usesSysfsFrequencies = isSm8850 || isSm8845
+    private val usesSysfsFrequencies = isSm8850 || isSm8845 ||
+        (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("SM8750P", ignoreCase = true))
     private val crashLogStore = CrashLogStore(app)
     private val _crashLogState = MutableStateFlow(CrashLogState())
     val crashLogState = _crashLogState.asStateFlow()

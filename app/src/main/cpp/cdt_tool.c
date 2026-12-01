@@ -556,7 +556,7 @@ static uint8_t default_cdt_version(int *requires_template) {
     char soc[PROP_VALUE_MAX];
     if (__system_property_get("ro.soc.model", soc) > 0) {
         if (strcasecmp(soc, "SM8750") == 0) return 5;
-        if (strcasecmp(soc, "SM8845") == 0) {
+        if (strcasecmp(soc, "SM8750P") == 0 || strcasecmp(soc, "SM8845") == 0) {
             *requires_template = 1;
             return 5;
         }

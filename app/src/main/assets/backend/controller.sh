@@ -144,7 +144,14 @@ is_sm8845() {
     esac
 }
 
-uses_sysfs_frequencies() { is_sm8850 || is_sm8845; }
+is_sm8750p() {
+    case "$(getprop ro.soc.model)" in
+        [sS][mM]8750[pP]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+uses_sysfs_frequencies() { is_sm8850 || is_sm8845 || is_sm8750p; }
 
 policy_cores() {
     case "$1" in
@@ -188,6 +195,14 @@ kernel_module_asset() {
         # The SCMI structs and all module CRCs match this Android 15 GKI.
         case "$(uname -r)" in
             6.6.139-android15-8-g5d4cdf2ffe45-*) ;;
+            *) return 1 ;;
+        esac
+        pages=$(kernel_page_size) || return 1
+        [ "$pages" = 4096 ] || return 1
+    elif is_sm8750p; then
+        # Reuse the SM8750 module only after checking the target kernel ABI.
+        case "$(uname -r)" in
+            6.6.162-android15-8-g46f70c55b2185-*) ;;
             *) return 1 ;;
         esac
         pages=$(kernel_page_size) || return 1
@@ -409,7 +424,9 @@ maybe_persist_stock_baseline() {
         return 0
     fi
     rm -f -- "$candidate"
-    if is_sm8850 && [ "$action" = cdt_enable ]; then die "无法保存刷入前的电压计划"; fi
+    if [ "$action" = cdt_enable ] && { is_sm8850 || is_sm8750p; }; then
+        die "无法保存刷入前的电压计划"
+    fi
     printf 'WARN 无法保存刷入前的电压计划\n' >&2
 }
 
@@ -523,13 +540,16 @@ emit_report() {
         flash_supported=0
         if sm8850_cdt_ready; then flash_supported=1; fi
         printf 'PLAN_MODEL SM8850\n'
+    else
+        if is_sm8845; then printf 'PLAN_MODEL SM8845\n'; fi
+        if is_sm8750p; then printf 'PLAN_MODEL SM8750P\n'; fi
+        flash_supported=$cdt_layout_can_enable
+    fi
+    if is_sm8850 || is_sm8750p; then
         if [ "$(sed -n '1s/^# boot_id=//p' "$persistent/stock-baseline.csv" 2>/dev/null || true)" = "$boot" ] &&
             [ "$state" = CDT_WRITTEN ]; then
             printf 'CDT_PENDING_REBOOT 1\n'
         fi
-    else
-        if is_sm8845; then printf 'PLAN_MODEL SM8845\n'; fi
-        flash_supported=$cdt_layout_can_enable
     fi
     printf 'CDT_FLASH_SUPPORTED %s\n' "$flash_supported"
 

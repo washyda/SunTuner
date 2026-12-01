@@ -124,11 +124,11 @@ internal fun VoltageScreen(
     val (status, tone) = when {
         cdtState == null -> "CDT 状态待确认" to Tone.WARNING
         legacyCdt -> "旧版 CDT · 需还原" to Tone.WARNING
-        device?.sm8850 == true && cdtState == PlanState.CDT_WRITTEN -> sm8850CdtState(device)
         partition?.standalone == true && cdtState == PlanState.CDT_WRITTEN -> {
             if (partition.pendingReboot) "CDT 已写 · 待重启" to Tone.WARNING
             else "CDT 已写 · 效果未确认" to Tone.INFO
         }
+        device?.estimatedScmiVoltage == true && cdtState == PlanState.CDT_WRITTEN -> planCdtState(device)
         else -> planStateTag(cdtState)
     }
     val comparisonBaseline = device?.takeIf {
@@ -250,7 +250,7 @@ internal fun VoltageScreen(
 
 private data class VoltageTable(val domain: Int, val levels: List<Level>, val baseline: Map<Int, Level>)
 
-private fun sm8850CdtState(device: DevicePlan): Pair<String, Tone> {
+private fun planCdtState(device: DevicePlan): Pair<String, Tone> {
     if (device.cdtPendingReboot) return "CDT 已写 · 待重启" to Tone.WARNING
     val baseline = device.baseline
     if (device.baselineSource != BaselineSource.PERSISTED || baseline == null) {

@@ -277,7 +277,7 @@ internal fun parsePlan(output: String): DevicePlan {
     fun optionalField(name: String) = lines.singleOrNull { it.startsWith("$name ") }?.substringAfter(' ')
     val model = optionalField("PLAN_MODEL")
     val sm8850 = model == "SM8850"
-    val sm8845 = model == "SM8845"
+    val inferPdp1Coefficient = model == "SM8845" || model == "SM8750P"
     fun rows(name: String): List<Level> {
         val start = lines.indexOf("BEGIN $name")
         require(start >= 0) { "SCMI 计划缺失" }
@@ -306,8 +306,8 @@ internal fun parsePlan(output: String): DevicePlan {
         first..it.substringAfter('-', it).toInt()
     }.toSet()
     val reported = rows("current")
-    val (pdp1Coefficient, current) = if (sm8845) {
-        // The device capture matches 136; another stock PDP image uses 150.
+    val (pdp1Coefficient, current) = if (inferPdp1Coefficient) {
+        // Accept a coefficient only when it explains the complete reported plan.
         listOf(136L, 150L)
             .map { coefficient -> coefficient to applyVoltageModel(reported, coefficient) }
             .singleOrNull { (_, plan) -> plan.all { it.millivolts != null } }
@@ -325,7 +325,7 @@ internal fun parsePlan(output: String): DevicePlan {
             runCatching { applyVoltageModel(rows("baseline"), coefficient) }.getOrNull()
                 ?.takeIf { baseline ->
                     baseline.map { it.khz } == current.map { it.khz } &&
-                        (!(sm8845 || sm8850) || baseline.all { it.millivolts != null })
+                        (!(inferPdp1Coefficient || sm8850) || baseline.all { it.millivolts != null })
                 }
         }
         BaselineSource.NONE -> null
@@ -347,7 +347,7 @@ internal fun parsePlan(output: String): DevicePlan {
         baseline = baseline,
         current = current,
         sm8850 = sm8850,
-        estimatedScmiVoltage = sm8850 || sm8845,
+        estimatedScmiVoltage = sm8850 || inferPdp1Coefficient,
         cdtFlashSupported = optionalField("CDT_FLASH_SUPPORTED")?.let { it == "1" } ?: !sm8850,
         cdtPendingReboot = optionalField("CDT_PENDING_REBOOT") == "1",
     )

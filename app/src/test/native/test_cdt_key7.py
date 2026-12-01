@@ -77,10 +77,14 @@ class CdtKey7Tests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="suntuner-key7-build-")
         cls.addClassCleanup(directory.cleanup)
         cls.tool = Path(directory.name) / "cdt_tool_tests"
+        properties = cls.tool.parent / "sys" / "system_properties.h"
+        properties.parent.mkdir()
+        properties.write_text("#define PROP_VALUE_MAX 92\nint __system_property_get(const char *, char *);\n")
         subprocess.run(
             [
                 *shlex.split(os.environ.get("CC", "cc")),
-                "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(SOURCE_DIR),
+                "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-D__ANDROID__",
+                "-I", directory.name, "-I", str(SOURCE_DIR),
                 str(TEST_DIR / "cdt_key7_driver.c"), str(SOURCE_DIR / "cdt_fdt.c"),
                 "-o", str(cls.tool),
             ],
@@ -95,11 +99,13 @@ class CdtKey7Tests(unittest.TestCase):
         self.backup = root / "cdt-orig.bin"
         self.imported = root / "original.img"
         self.firmware = root / "xbl_config.img"
+        self.platform_env = {}
         self.dev.write_bytes(EMPTY)
 
     def call(self, *args, success=True):
         env = os.environ.copy()
         env["SUNTUNER_XBL_CONFIG"] = str(self.firmware)
+        env.update(self.platform_env)
         result = subprocess.run([self.tool, *args], env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
@@ -180,6 +186,35 @@ class CdtKey7Tests(unittest.TestCase):
         self.assertEqual(status["CDT_LAYOUT_CHECK"], "confirmed")
         self.assertEqual(status["CDT_EMPTY_CAN_ENABLE"], "1")
         self.enable(V5_QRD, require_template=True)
+        self.assert_enabled(cdt_image(bytes.fromhex("05 0b 02 00 00 00 01 07 01")), "v4_v5_7")
+        self.assertEqual(self.backup.read_bytes(), EMPTY)
+        self.restore()
+        self.assertEqual(self.dev.read_bytes(), EMPTY)
+
+    def test_piano_sm8750p_uses_active_qrd_v5_template_without_boot_log(self):
+        platform = self.dev.parent / "soc0"
+        platform.mkdir()
+        (platform / "hw_platform").write_text("QRD\n")
+        (platform / "platform_version").write_text("131072\n")
+        (platform / "platform_subtype_id").write_text("0\n")
+        self.platform_env.update(CDT_TEST_PLATFORM_ROOT=str(platform), CDT_TEST_SOC_MODEL="SM8750P")
+
+        self.write_firmware(platform_dtb(V5_MTP))
+        self.assertEqual(self.status()["CDT_LAYOUT_CHECK"], "no_match")
+        self.assertIn("CDT_ERR=layout_unconfirmed:no_match",
+                      self.call("enable", self.dev, self.backup, success=False))
+        self.assertEqual(self.dev.read_bytes(), EMPTY)
+        self.assertFalse(self.backup.exists())
+
+        template = platform_dtb(V5_QRD)
+        self.write_firmware(template, template)
+        status = self.status()
+        self.assertEqual(status["BOOT_CDT"], "unknown")
+        self.assertEqual(status["BOOT_PLATFORM_INFO"], "5,11,2,0,0,0")
+        self.assertEqual(status["CDT_LAYOUT_SOURCE"], "active_xbl_config")
+        self.assertEqual(status["CDT_LAYOUT_CHECK"], "confirmed")
+        self.assertEqual(status["CDT_LAYOUT_CAN_ENABLE"], "1")
+        self.assertIn("CDT_ACTION=enabled_verified", self.call("enable", self.dev, self.backup))
         self.assert_enabled(cdt_image(bytes.fromhex("05 0b 02 00 00 00 01 07 01")), "v4_v5_7")
         self.assertEqual(self.backup.read_bytes(), EMPTY)
         self.restore()
