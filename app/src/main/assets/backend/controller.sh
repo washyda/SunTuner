@@ -736,7 +736,10 @@ plan_frequencies() {
             } else {
                 if (dom > 1) exit 1
             }
-            if ($2 != count[dom] || $2 != $7 || $4 <= 0 || $6 <= previous[dom]) exit 1
+            if ($2 != count[dom] || $4 <= 0 || $6 <= previous[dom]) exit 1
+            # Firmware may number levels from highest to lowest while queries ascend.
+            if ($2 == 0) first_level[dom] = $7 + 0
+            if ($7 != (first_level[dom] == 0 ? $2 : first_level[dom] - $2)) exit 1
             if (family == "SM8850") {
                 coeff = dom == 0 ? 100 : 150
                 mv = int(sqrt($4 * 1e9 / (coeff * $6)) / 4 + 0.5) * 4
@@ -751,6 +754,8 @@ plan_frequencies() {
             print dom, $2, $6
         }
         END {
+            for (d in first_level)
+                if (first_level[d] != 0 && first_level[d] != count[d] - 1) exit 1
             if (family == "SM8950" || family == "SM8975") {
                 if (count[0] < 1 || count[1] < 1 || count[2] < 1) exit 1
             } else if (family == "SM8850") {

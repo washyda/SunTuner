@@ -265,6 +265,40 @@ if [ "$action" = test_module ]; then kernel_module_asset "$1"; exit; fi
         self.assertIn("FIXED candidate", res.stdout)
         self.assertIn("VOLTAGE 0", res.stdout)
 
+    def setup_venice_plan(self):
+        self.setup_tri_policies()
+        (self.policy / "scaling_available_frequencies").write_text("1500000\n")
+        snapshot = self.root / "scmi/drivers/qcom-scmi-ro/perf/snapshot"
+        snapshot.parent.mkdir(parents=True)
+        fixture = Path(__file__).resolve().parents[1] / "resources/scmi-venice-simulated.csv"
+        snapshot.write_text(fixture.read_text())
+        return snapshot
+
+    def test_reverse_level_indices_allow_read_and_preserve_stock_baseline(self):
+        snapshot = self.setup_venice_plan()
+        opts = dict(INSERT="scmi", REMOVE="yes", DISK="stock", LAYOUT="1")
+        result = self.invoke("read", **opts)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(snapshot.read_text(), result.stdout)
+        enabled = self.invoke("cdt_enable", BOOT, **opts)
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        self.assertIn("CDT_RESULT=verified", enabled.stdout)
+        baseline = self.root / "persistent/stock-baseline.csv"
+        self.assertEqual(baseline.read_text(), f"# boot_id={BOOT}\n" + snapshot.read_text())
+
+    def test_malformed_reverse_indices_block_cdt_before_write(self):
+        snapshot = self.setup_venice_plan()
+        rows = snapshot.read_text().splitlines()
+        for indices in [(3, 2, 2, 0), (3, 1, 2, 0), (4, 3, 2, 1), (0, 1, 3, 2)]:
+            with self.subTest(indices=indices):
+                domain = [f"{row.rsplit(',', 1)[0]},{i}" for row, i in zip(rows, indices)]
+                snapshot.write_text("\n".join(domain + rows[4:]) + "\n")
+                result = self.invoke("cdt_enable", BOOT, INSERT="scmi", REMOVE="yes", DISK="stock", LAYOUT="1")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("SCMI 电压计划校验失败", result.stderr)
+                self.assertNotIn("CDT_OPERATION_BEGIN", result.stdout)
+                self.assertFalse((self.root / "persistent/stock-baseline.csv").exists())
+
     def test_sm89xx_trial_validates_all_three_scmi_domains(self):
         self.setup_tri_policies()
         snapshot = self.root / "scmi/drivers/qcom-scmi-ro/perf/snapshot"

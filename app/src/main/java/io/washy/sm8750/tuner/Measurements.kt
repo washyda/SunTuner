@@ -331,6 +331,17 @@ internal fun computeStressSummary(
     )
 }
 
+private data class ScmiPlanRow(val level: Level, val levelIndex: Int)
+
+private fun List<ScmiPlanRow>.hasValidIndices(): Boolean {
+    // Keep Level.index in query order even when firmware numbers the highest frequency zero.
+    val descending = first().levelIndex != 0
+    return indices.all { i ->
+        val expected = if (descending) lastIndex - i else i
+        this[i].level.index == i && this[i].levelIndex == expected
+    }
+}
+
 internal fun parsePlan(output: String, context: Context): DevicePlan =
     parsePlan(output) { id, args -> context.localizedString(id, *args) }
 
@@ -344,26 +355,26 @@ internal fun parsePlan(
     fun rows(name: String): List<Level> {
         val start = lines.indexOf("BEGIN $name")
         require(start >= 0) { str(R.string.error_scmi_plan_missing, emptyArray()) }
-        val levels = lines.drop(start + 1).takeWhile { !it.startsWith("BEGIN ") && it != "END" }
+        val records = lines.drop(start + 1).takeWhile { !it.startsWith("BEGIN ") && it != "END" }
             .filter { line ->
                 val comma = line.indexOf(',')
                 comma > 0 && line.substring(0, comma).toIntOrNull()?.let { it in expectedDomains } == true
             }
             .map {
                 val p = it.split(',').map(String::toInt)
-                require(p.size == 7 && p[1] == p[6] && p[3] > 0 && p[5] > 0)
-                Level(p[0], p[1], p[5], p[3], coefficient = null)
+                require(p.size == 7 && p[3] > 0 && p[5] > 0)
+                ScmiPlanRow(Level(p[0], p[1], p[5], p[3], coefficient = null), levelIndex = p[6])
             }
-            .sortedWith(compareBy(Level::domain, Level::index))
-        val domains = levels.groupBy(Level::domain)
+            .sortedWith(compareBy({ it.level.domain }, { it.level.index }))
+        val domains = records.groupBy { it.level.domain }
         val requiredCount = profile.fixedLevelCountPerDomain
         require(domains.keys == expectedDomains && domains.values.all { domain ->
             (requiredCount == null || domain.size == requiredCount) &&
                 domain.isNotEmpty() &&
-                domain.map(Level::index) == domain.indices.toList() &&
-                domain.zipWithNext().all { (a, b) -> a.khz < b.khz }
+                domain.hasValidIndices() &&
+                domain.zipWithNext().all { (a, b) -> a.level.khz < b.level.khz }
         }) { str(R.string.error_scmi_plan_incomplete, emptyArray()) }
-        return levels
+        return records.map { it.level }
     }
 
     val reported = rows("current")

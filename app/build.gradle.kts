@@ -14,8 +14,8 @@ android {
         applicationId = "io.washy.sm8750.tuner"
         minSdk = 30
         targetSdk = 36
-        versionCode = providers.gradleProperty("releaseVersionCode").orElse("28").get().toInt()
-        versionName = providers.gradleProperty("releaseVersionName").orElse("0.6.5").get()
+        versionCode = providers.gradleProperty("releaseVersionCode").orElse("29").get().toInt()
+        versionName = providers.gradleProperty("releaseVersionName").orElse("0.6.6").get()
     }
 
     buildTypes {
